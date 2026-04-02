@@ -17,7 +17,7 @@ import shapes.*;
 public class Tower {
 
     // --- Visual constants ---
-    private static final int scale = 20;  // pixels per cm
+    private static final int scale = 10;  // pixels per cm
     private static final int towerX = 50;  // tower left wall x position
 
     // --- Fields ---
@@ -57,7 +57,7 @@ public class Tower {
      * @param cups number of cups to create (>= 1)
      */
     public Tower(int cups) {
-        this.width = 5;
+        this.width = 2*cups + 3;
         // Height must fit all cups: sum of (2i-1) for i=1..cups = cups^2
         this.maxHeight = cups * cups;
         this.pieces = new ArrayList<>();
@@ -65,7 +65,7 @@ public class Tower {
         this.ok = true;
         drawTowerFrame();
         
-        for (int i = 1; i <= cups; i++) {
+        for (int i = cups; i >= 1; i--) {
             pieces.add(new Cup(i));
         }
         redraw();
@@ -76,27 +76,78 @@ public class Tower {
     // =========================================================================
 
     /**
-     * Pushes a cup on top of the tower stack.
+     * Pushes a normal cup on top of the tower stack.
      * Fails if a cup with that number already exists,
      * or if the cup would exceed the tower's max height.
      *
      * @param number unique number of the cup
-     * @param height height of the cup in cm
      */
     public void pushCup(int number) {
+        pushCup("normal", number);
+    }
+
+    /**
+     * Pushes a cup of the given type on top of the tower stack.
+     * Types: "normal", "opener", "hierarchical".
+     *
+     * - normal: standard behavior.
+     * - opener: removes all lids above it that would block its entry before entering.
+     * - hierarchical: pushes all pieces of smaller size below it to the bottom,
+     *                 and if it ends up at position 0 (the base), it cannot be removed.
+     *
+     * @param type   type of cup: "normal", "opener", or "hierarchical"
+     * @param number unique number of the cup
+     */
+    public void pushCup(String type, int number) {
         if (findCup(number) != null) {
             reportError("Ya existe una taza con el número " + number);
             return;
         }
-        
-        Cup newCup = new Cup(number);
-        
-        if (currentHeight() + newCup.getHeight() > maxHeight) {
+
+        Cup newCup = createCup(type, number);
+
+        if (type.equals("opener")) {
+            // Remove all lids that are currently in the tower (they block the cup entry)
+            ArrayList<Lid> lidsToRemove = new ArrayList<>();
+            for (Piece p : pieces) {
+                if (p instanceof Lid) {
+                    lidsToRemove.add((Lid) p);
+                }
+            }
+            for (Lid lid : lidsToRemove) {
+                pieces.remove(lid);
+            }
+        }
+
+        if (type.equals("hierarchical")) {
+            // Push all pieces smaller than this cup to the bottom (before them in the list)
+            // We insert the cup at the position just before the first piece that is >= in size
+            int insertAt = 0;
+            for (int i = 0; i < pieces.size(); i++) {
+                Piece p = pieces.get(i);
+                if (p instanceof Cup) {
+                    Cup existingCup = (Cup) p;
+                    if (existingCup.getHeight() >= newCup.getHeight()) {
+                        insertAt = i + 1;
+                    }
+                }
+            }
+            pieces.add(insertAt, newCup);
+
+            // If it landed at the bottom (index 0), mark it as permanent
+            if (insertAt == 0 || allSmallerThan(newCup, insertAt)) {
+                ((HierarchicalCup) newCup).markReachedBottom();
+            }
+        } else {
+            pieces.add(newCup);
+        }
+
+        if (effectiveHeight() > maxHeight) {
+            pieces.remove(newCup);
             reportError("La taza no cabe (altura máxima: " + maxHeight + " cm)");
             return;
         }
-        
-        pieces.add(newCup);
+
         ok = true;
         redraw();
     }
@@ -104,11 +155,16 @@ public class Tower {
     /**
      * Removes the topmost cup from the tower.
      * If the cup is covered by its matching lid, the lid is removed too.
+     * A HierarchicalCup that reached the bottom cannot be removed.
      */
     public void popCup() {
         Cup top = findTopCup();
         if (top == null) {
             reportError("No hay taza en la cima de la torre");
+            return;
+        }
+        if (top instanceof HierarchicalCup && ((HierarchicalCup) top).hasReachedBottom()) {
+            reportError("La taza jerarquica llego al fondo y no puede salir");
             return;
         }
         removeWithLidIfCovered(top);
@@ -119,13 +175,18 @@ public class Tower {
     /**
      * Removes the cup with the given number from the tower.
      * If the cup is covered by its matching lid, the lid is removed too.
+     * A HierarchicalCup that reached the bottom cannot be removed.
      *
      * @param number number of the cup to remove
      */
     public void removeCup(int number) {
         Cup cup = findCup(number);
         if (cup == null) {
-            reportError("No existe una taza con número " + number);
+            reportError("No existe una taza con numero " + number);
+            return;
+        }
+        if (cup instanceof HierarchicalCup && ((HierarchicalCup) cup).hasReachedBottom()) {
+            reportError("La taza jerarquica llego al fondo y no puede salir");
             return;
         }
         removeWithLidIfCovered(cup);
@@ -138,42 +199,77 @@ public class Tower {
     // =========================================================================
 
     /**
-     * Pushes a lid on top of the tower stack.
+     * Pushes a normal lid on top of the tower stack.
      * Fails if a lid with that number already exists,
      * or if the lid would exceed the tower's max height.
-     * The lid color matches the cup with the same number (if present).
      *
-     * @param number unique number of the lid (should match a cup)
+     * @param number unique number of the lid
      */
     public void pushLid(int number) {
+        pushLid("normal", number);
+    }
+
+    /**
+     * Pushes a lid of the given type on top of the tower stack.
+     * Types: "normal", "fearful", "crazy".
+     *
+     * - normal: standard behavior.
+     * - fearful: only enters if its matching cup is already in the tower.
+     *            It also cannot be removed if it is directly covering its cup.
+     * - crazy: instead of going on top, it is placed at the BASE of the tower (position 0).
+     *
+     * @param type   type of lid: "normal", "fearful", or "crazy"
+     * @param number unique number of the lid
+     */
+    public void pushLid(String type, int number) {
         if (findLid(number) != null) {
             reportError("Ya existe una tapa con el número " + number);
             return;
         }
-        
+
+        if (type.equals("fearful")) {
+            // Fearful lid refuses to enter if its cup is not in the tower
+            if (findCup(number) == null) {
+                reportError("La tapa miedosa " + number + " no entra: su taza no está en la torre");
+                return;
+            }
+        }
+
         Cup cup = findCup(number);
         String color = (cup != null) ? cup.getColor() : "black";
-        
-        Lid lid = new Lid(number);
+
+        Lid lid = createLid(type, number);
         lid.setColor(color);
-        
-        if (currentHeight() + lid.getHeight() > maxHeight) {
+
+        if (type.equals("crazy")) {
+            // Crazy lid goes to the base of the tower
+            pieces.add(0, lid);
+        } else {
+            pieces.add(lid);
+        }
+
+        if (effectiveHeight() > maxHeight) {
+            pieces.remove(lid);
             reportError("La tapa no cabe (altura máxima: " + maxHeight + " cm)");
             return;
         }
-        
-        pieces.add(lid);
+
         ok = true;
         redraw();
     }
 
     /**
      * Removes the topmost lid from the tower.
+     * A FearfulLid cannot be removed if it is directly covering its cup.
      */
     public void popLid() {
         Lid top = findTopLid();
         if (top == null) {
             reportError("No hay tapa en la cima de la torre");
+            return;
+        }
+        if (isFearfulCovering(top)) {
+            reportError("La tapa miedosa no sale: esta cubriendo a su taza");
             return;
         }
         pieces.remove(top);
@@ -183,13 +279,18 @@ public class Tower {
 
     /**
      * Removes the lid with the given number from the tower.
+     * A FearfulLid cannot be removed if it is directly covering its cup.
      *
      * @param number number of the lid to remove
      */
     public void removeLid(int number) {
         Lid lid = findLid(number);
         if (lid == null) {
-            reportError("No existe una tapa con número " + number);
+            reportError("No existe una tapa con numero " + number);
+            return;
+        }
+        if (isFearfulCovering(lid)) {
+            reportError("La tapa miedosa no sale: esta cubriendo a su taza");
             return;
         }
         pieces.remove(lid);
@@ -517,17 +618,46 @@ public class Tower {
     private void redraw() {
         if (!visible) return;
         eraseItems();
-        int currentY = 20 + maxHeight * scale;
+        
+        int baseY = 20 + maxHeight * scale;
+        int innerWidth = width * scale;
+        int margin = 4;
+        
+        Cup previousCup = null;
+        int currentBaseCm = 0;
+        int currentTopCm = 0;
+        
         for (Piece piece : pieces) {
+            int xPiece = towerX + margin + (innerWidth - 2 * margin - piece.getWidth()) / 2;
+            
             if (piece instanceof Cup) {
                 Cup cup = (Cup) piece;
-                currentY -= cup.getHeight() * scale;
-                cup.makeVisible(towerX + 5, currentY);
+                int heightCup = cup.getHeight();
+                
+                if (previousCup == null) {
+                    currentBaseCm = 0;
+                } 
+                else if (cup.getNumber() < previousCup.getNumber()) {
+                    currentBaseCm = currentBaseCm + 1;
+                } 
+                else {
+                    currentBaseCm = currentTopCm;
+                }
+                currentTopCm = currentBaseCm + heightCup;
+                int yCup = baseY - currentTopCm * scale;
+                
+                cup.makeVisible(xPiece, yCup);
+                previousCup = cup;
             }
             
             else if (piece instanceof Lid) {
-                currentY -= ((Lid) piece).getHeight() * scale;
-                ((Lid) piece).makeVisible(towerX, currentY);
+                Lid lid = (Lid) piece;
+                
+                int lidTopCm = currentTopCm + lid.getHeight();
+                int yLid = baseY - lidTopCm * scale;
+                
+                lid.makeVisible(xPiece, yLid);
+                currentTopCm = lidTopCm;
             }
         }
     }
@@ -579,6 +709,52 @@ public class Tower {
         }
     }
     
+    private int effectiveHeight() {
+    if (pieces.isEmpty()) {
+        return 0;
+    }
+
+    int previousCup = -1;
+    int currentBase = 0;
+    int currentTop = 0;
+    int maxTowerHeight = 0;
+
+    for (Piece piece : pieces) {
+        if (piece instanceof Cup) {
+            Cup cup = (Cup) piece;
+            int currentCup = cup.getNumber();
+            int heightCup = cup.getHeight();
+
+            if (previousCup == -1) {
+                currentBase = 0;
+                currentTop = heightCup;
+            }
+            else if (currentCup < previousCup) {
+                currentBase = currentBase + 1;
+                currentTop = currentBase + heightCup;
+            }
+            else {
+                currentBase = currentTop;
+                currentTop = currentBase + heightCup;
+            }
+
+            if (currentTop > maxTowerHeight) {
+                maxTowerHeight = currentTop;
+            }
+
+            previousCup = currentCup;
+        }
+        else if (piece instanceof Lid) {
+            currentTop = currentTop + piece.getHeight();
+
+            if (currentTop > maxTowerHeight) {
+                maxTowerHeight = currentTop;
+            }
+        }
+    }
+
+    return maxTowerHeight;
+    }
     
     private int currentHeight() {
         int total = 0;
@@ -797,5 +973,87 @@ public class Tower {
     private void reportError(String message) {
         ok = false;
         if (visible)JOptionPane.showMessageDialog(null, message, "Error", JOptionPane.ERROR_MESSAGE);
+    }
+
+    // =========================================================================
+    // PRIVATE: FACTORY METHODS FOR TYPED PIECES
+    // =========================================================================
+
+    /**
+     * Creates a cup of the given type and number.
+     * Valid types: "normal", "opener", "hierarchical".
+     * Unknown types default to "normal".
+     *
+     * @param type   cup type
+     * @param number cup number
+     * @return the new Cup instance
+     */
+    private Cup createCup(String type, int number) {
+        if (type.equals("opener")) {
+            return new OpenerCup(number);
+        } else if (type.equals("hierarchical")) {
+            return new HierarchicalCup(number);
+        } else {
+            return new Cup(number);
+        }
+    }
+
+    /**
+     * Creates a lid of the given type and number.
+     * Valid types: "normal", "fearful", "crazy".
+     * Unknown types default to "normal".
+     *
+     * @param type   lid type
+     * @param number lid number
+     * @return the new Lid instance
+     */
+    private Lid createLid(String type, int number) {
+        if (type.equals("fearful")) {
+            return new FearfulLid(number);
+        } else if (type.equals("crazy")) {
+            return new CrazyLid(number);
+        } else {
+            return new Lid(number);
+        }
+    }
+
+    /**
+     * Returns true if the given lid is a FearfulLid and is currently
+     * directly on top of its matching cup.
+     *
+     * @param lid the lid to check
+     * @return true if it is fearful and covering its cup
+     */
+    private boolean isFearfulCovering(Lid lid) {
+        if (!(lid instanceof FearfulLid)) {
+            return false;
+        }
+        int lidIdx = pieces.indexOf(lid);
+        if (lidIdx <= 0) {
+            return false;
+        }
+        Piece below = pieces.get(lidIdx - 1);
+        if (below instanceof Cup) {
+            return below.getNumber() == lid.getNumber();
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if all pieces below the given index are smaller than the cup.
+     * Used to decide if a HierarchicalCup has effectively reached the bottom.
+     *
+     * @param cup      the cup to compare against
+     * @param insertAt the position where the cup was inserted
+     * @return true if the cup is at or near the very bottom
+     */
+    private boolean allSmallerThan(Cup cup, int insertAt) {
+        for (int i = 0; i < insertAt; i++) {
+            Piece p = pieces.get(i);
+            if (p instanceof Cup && ((Cup) p).getHeight() >= cup.getHeight()) {
+                return false;
+            }
+        }
+        return true;
     }
 }

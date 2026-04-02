@@ -9,10 +9,13 @@ import shapes.*;
 
 abstract class Piece
 {
-    protected static final int scale = 20;
+    protected static final int scale = 10;
+    
     protected int number;
     protected String color;
-    protected Rectangle rectangle;
+    protected int width;
+    protected int currentX;
+    protected int currentY;
 
     /**
      * Constructor for objects of class Piece
@@ -20,15 +23,15 @@ abstract class Piece
     public Piece(int number)
     {
         this.number = number;
-        this.rectangle = null;
+        this.currentX = 70;
+        this.currentY = 15;
     }
-
+    
     /**
      * Obtain the number of lids or cups.
      * @return lid number
      */
-    public int getNumber()
-    {
+    public int getNumber(){
         return number;
     }
     
@@ -40,20 +43,18 @@ abstract class Piece
         return color;
     }
     
+    public int getWidth(){
+        return width;
+    }
+    
     /**
      * Set the color of this lid (should match its cup).
      * @param color new color string
      */
-    public void setColor(String color){
-        this.color = color;
-    }
+    public abstract void setColor(String color);
     
-    public void makeInvisible() {
-        if (rectangle != null) {
-            rectangle.makeInvisible();
-        }
-    }
-    
+    public abstract void makeInvisible();
+        
     public abstract int getHeight();
     
     public abstract void makeVisible(int positionX, int positionY); 

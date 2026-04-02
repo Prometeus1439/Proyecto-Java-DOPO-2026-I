@@ -1,3 +1,5 @@
+import java.util.*;
+
 
 /**
  * Write a description of class TowerContest here.
@@ -16,64 +18,48 @@ public class TowerContest
      */
     
     public String solve(int cupNumber, int desiredHeight){
-        int[] arrCups = new int[cupNumber];
-        boolean[] usedCups = new boolean[cupNumber + 1];
+        StackingCupsSolver solve = new StackingCupsSolver(cupNumber, desiredHeight);
         
-        return searchOrder(cupNumber, desiredHeight, arrCups, usedCups, 0);
-    }
-
-    /**
-     * An example of a method - replace this comment with your own
-     * 
-     * @param  y   a sample parameter for a method
-     * @return     the sum of x and y 
-     */
-    public void simulate(int cupNumber, int specifiedHeight){
-        
-    }
-    
-    /**
-     * Checks if exists a combination that obtains the desired height. 
-     * If the result is positive it returns a string with the order of cups to reach that height, otherwise returns impossible.
-     * 
-     */
-    private String searchOrder(int cupNumber, int desiredHeight, int[] order, boolean[] used, int position) {
-        if (position == cupNumber) {
-            int height = heightOfOrder(order);
-            
-            if (height == desiredHeight){
-                return orderToString(order);
-            }
-            
+        if(!solve.isPossible()){
             return "impossible";
-            
         }
         
-        for (int cup = 1; cup <= cupNumber; cup++) {
-            if (!used[cup]) {
-                order[position] = cup;
-                used[cup] = true;
-                String answer = searchOrder(cupNumber, desiredHeight, order, used, position + 1);
-                
-                if (!answer.equals("impossible")) {
-                    return answer;
-                }
-                used[cup] = false;
-            }
-        }
+        ArrayList<Integer> result = new ArrayList<>(solve.getResult());
+
         
-        return "impossible";
+        return listToString(result);
     }
 
+    public void simulate(int cupNumber, int specifiedHeight){
+    // 1. Resolver el problema
+    StackingCupsSolver solver = new StackingCupsSolver(cupNumber, specifiedHeight);
+
+    // 2. Si no hay solución → salir
+    if (!solver.isPossible()) {
+        System.out.println("impossible");
+        return;
+    }
+
+    // 3. Crear la torre
+    Tower tower = new Tower(2 * cupNumber + 1, specifiedHeight);
+
+    // 4. Obtener alturas
+    ArrayList<Integer> heights = new ArrayList<>(solver.getResult());
+
+    // 5. Convertir alturas a copas y agregarlas
+    for (int i = 0; i < heights.size(); i++) {
+        int cup = (heights.get(i) + 1) / 2; // ← clave
+        tower.pushCup(cup);
+    }
+    }   
     
-    private String orderToString(int[] order){
+    private String listToString(ArrayList<Integer> list){
         String result = "";
         
-        for (int i = 0; i < order.length; i++) {
-            int height = 2 * order[i] - 1;
-            result += height;
+        for (int i = 0; i < list.size(); i++) {
+            result += list.get(i);
             
-            if (i < order.length - 1) {
+            if (i < list.size() - 1) {
                 result += " ";
             }
         }
@@ -81,7 +67,7 @@ public class TowerContest
         return result;
     }
     
-    public int heightOfOrder(int[] order){
+    private int heightOfOrder(int[] order){
         if (order == null || order.length == 0) {
             return 0;
         }

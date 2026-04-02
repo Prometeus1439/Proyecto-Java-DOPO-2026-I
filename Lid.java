@@ -2,8 +2,8 @@ import shapes.*;
 
 public class Lid extends Piece
 {
-    private static final int lidWidth = 2 * scale;
-    private int heightLid;
+    private static final int heightLid = 1;
+    private Rectangle rectangle;
     
     /**
      * Constructor for objects of class Lid.
@@ -15,12 +15,12 @@ public class Lid extends Piece
     public Lid(int number)
     {
         super(number);
-        this.heightLid = 1;
+        this.width = number * scale;
         this.color = "black"; // default, se puede cambiar con setColor
         this.rectangle = new Rectangle();
         
         rectangle.changeColor(color);
-        rectangle.changeSize(heightLid * scale, lidWidth);
+        rectangle.changeSize(heightLid * scale, width);
         makeVisible();
         
     }
@@ -39,9 +39,26 @@ public class Lid extends Piece
     
     @Override
     public void makeVisible(int positionX, int positionY){
-        
-        rectangle.moveHorizontal(positionX);
-        rectangle.moveVertical(positionY);
+        moveTo(positionX, positionY);
         makeVisible();
+    }
+    
+    private void moveTo(int newX, int newY){
+        rectangle.moveHorizontal(newX - currentX);
+        rectangle.moveVertical(newY - currentY);
+        currentX = newX;
+        currentY = newY;
+    }
+    
+    @Override
+    public void setColor(String color){
+        this.color = color;
+        rectangle.changeColor(color);
+    }
+    
+    @Override
+    public void makeInvisible()
+    {
+        rectangle.makeInvisible();
     }
 }
